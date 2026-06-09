@@ -10,6 +10,10 @@ public final class LlamaClient: LLMClient {
     private let multimodal: MultimodalContext?
     private let messageProcessor: MessageProcessor
     let tools: [AnyLLMTool]
+
+    /// confidence (dopishi): средняя логвероятность токенов последней генерации.
+    public var averageLogprob: Double { context.averageLogprob }
+
     /// Owned by this client; freed in `deinit`.
     nonisolated(unsafe) private let chatParamsPtr: UnsafeMutablePointer<llm_chat_params>?
 
@@ -60,8 +64,10 @@ public final class LlamaClient: LLMClient {
         do {
             switch input.value {
             case .plain(let text):
-                context.clear()
-                try context.decode(text: text)
+                // KV-reuse (dopishi): не сбрасываем весь KV каждый раз - переиспользуем общий
+                // префикс с прошлым промптом и декодируем только новый хвост (главное ускорение
+                // автокомплита). BOS обязателен для Gemma (иначе зацикливание символов).
+                try context.decodeReusingPrefix(text: text, addBos: true)
             case .chatTemplate(let messages):
                 try messageProcessor.process(
                     templateMessages: messages,

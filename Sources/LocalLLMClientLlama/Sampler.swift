@@ -43,6 +43,16 @@ package extension Sampler {
             assert(tokenDataArray.selected != -1)
         }
         let token = data.id
+        // confidence (dopishi): сырая логвероятность выбранного токена по немодифицированным logits.
+        let vocabCount = context.cursorPointer.count
+        if vocabCount > 0, Int(token) >= 0, Int(token) < vocabCount {
+            var maxLogit = logits[0]
+            for i in 1..<vocabCount where logits[i] > maxLogit { maxLogit = logits[i] }
+            var sumExp = 0.0
+            for i in 0..<vocabCount { sumExp += exp(Double(logits[i] - maxLogit)) }
+            let logprob = Double(logits[Int(token)] - maxLogit) - log(sumExp)
+            context.recordLogprob(logprob)
+        }
         llama_sampler_accept(self, token)
         return token
     }

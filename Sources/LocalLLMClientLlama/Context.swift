@@ -20,6 +20,16 @@ public final class Context: @unchecked Sendable {
     private var promptCaches: [(chunk: MessageChunk, lastPosition: llama_pos)] = []
     let pauseHandler: PauseHandler
 
+    // confidence (dopishi): накопление логвероятностей выбранных токенов для порога уверенности.
+    package var logprobSum: Double = 0
+    package var logprobCount: Int = 0
+
+    // KV-reuse (dopishi): токены прошлого .plain-промпта - для переиспользования KV общего
+    // префикса (автокомплит: меняется лишь хвост, декодируем только новые токены).
+    package var cachedTokens: [llama_token] = []
+    package func recordLogprob(_ lp: Double) { logprobSum += lp; logprobCount += 1 }
+    public var averageLogprob: Double { logprobCount > 0 ? logprobSum / Double(logprobCount) : 0 }
+
     package var vocab: OpaquePointer {
         model.vocab
     }
@@ -93,6 +103,13 @@ public final class Context: @unchecked Sendable {
     }
 
     public func clear() {
+        // FIX (dopishi): clear() сбрасывал только KV-память, но НЕ pending-batch.
+        // Ранний стоп/отмена генерации оставляли "висячий" токен в batch -> следующая
+        // .plain-генерация падала с "batch decode failed". Чистим batch тоже.
+        batch.clear()
+        logprobSum = 0
+        logprobCount = 0
+        cachedTokens = []
         guard let kv = llama_get_memory(context) else {
             return
         }
